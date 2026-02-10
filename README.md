@@ -1,4 +1,4 @@
-# War3StringHash (StringHash)
+# War3StringHash
 
 **简要说明** ✅
 
