@@ -1,44 +1,125 @@
+<div align="center">
+
 # War3StringHash
 
-**简要说明** ✅
+**Warcraft III StringHash（SStrHash2）的 .NET 8 工具库与命令行程序**
 
-这是一个用于计算字符串哈希的轻量级 C# 工具/库。它实现了基于字节混合的整数哈希算法（与 Jenkins 类似的混合步骤），适合将路径/字符串标准化并获得确定性的 32 位整数哈希值。
+[![.NET](https://img.shields.io/badge/.NET-8.0-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
+[![C#](https://img.shields.io/badge/C%23-12-239120?logo=csharp&logoColor=white)](https://learn.microsoft.com/dotnet/csharp/)
 
----
-
-## 特性 ✨
-
-- 使用 UTF-8 编码对输入字符串进行计算
-- 将输入字符串大写（不区分大小写）
-- 对字符串按 4 字节块进行混合运算并返回整型哈希
+</div>
 
 ---
 
-## 快速开始 🔧
+## 目录
 
-### 运行（示例）
+- [特性](#特性)
+- [快速开始](#快速开始)
+  - [命令行](#命令行)
+  - [作为库使用](#作为库使用)
+- [API](#api)
+- [算法要点](#算法要点)
+- [参考测试向量](#参考测试向量)
+- [项目结构](#项目结构)
+- [备注](#备注)
+- [参考链接](#参考链接)
 
-仓库中包含一个 `Program.cs` 的示例入口：
+## 特性
 
-```csharp
-Console.WriteLine(StringHash("cx"));
+| 特性 | 说明 |
+| :--- | :--- |
+| 输入规范化 | `/` 与 `\` 等价，输入统一转换为大写 |
+| 编码 | UTF-8 |
+| 哈希算法 | Bob Jenkins lookup2 / SStrHash2，32 位有符号整数 |
+| 目标框架 | .NET 8.0 |
+| 公共 API | `War3StringHash.StringHash(string)` |
+
+## 快速开始
+
+环境要求：.NET SDK 8.0 或更高版本。
+
+### 命令行
+
+```bash
+# 单个输入
+dotnet run --project StringHash.csproj -- cx
+# 22180875
+
+# 多个输入：每个参数输出一行哈希
+dotnet run --project StringHash.csproj -- cx "units\path.mdx"
 ```
 
-运行编译后的可执行文件将打印该字符串的哈希值。
+无参数时打印用法并以退出码 `1` 结束；`--help` 以 `0` 结束。
 
----
+### 作为库使用
 
-## 代码要点 & 实现细节 💡
+```csharp
+using StringHash;
 
-- 输入规范化：代码会将 `/` 替换为 `\` 并进行 `ToUpperInvariant()`；注意当前实现中有一处小问题（见下文“已发现的问题”）。
-- 字节读取：按小端序将 4 字节组合为 32 位整型（函数 `Intercepting`）。
-- 混合：通过 `T1` 函数对 A, B, C 三个整型变量进行多轮位移与异或运算来混合数据。
+int hash = War3StringHash.StringHash(@"units\path.mdx");
+```
 
----
+## API
 
-## 已发现的问题与改进建议 ⚠️
+```csharp
+public static int War3StringHash.StringHash(string inputs)
+```
 
-1. 输入替换没有赋值：`inputs.Replace('/', '\');` 应改为 `inputs = inputs.Replace('/', '\');`，否则替换无效。
-2. 单元测试缺失：建议为不同长度、编码边界和特殊字符（含中文、表情、斜杠等）添加单元测试。
-3. 命名与可见性：若希望作为库使用，建议把 `Program.StringHash` 提取到单独的公开静态类并添加 XML 注释。
-4. 性能与安全：考虑对异常输入（如 null）做检查并添加基准测试来评估性能。
+- **返回值**：与 JASS `StringHash` 一致的 32 位有符号整数。
+- **异常**：`inputs` 为 `null` 时抛出 `ArgumentNullException`。
+
+## 算法要点
+
+1. 输入规范化：`/` 替换为 `\`，并执行 `ToUpperInvariant()`。
+2. 使用 UTF-8 编码为字节序列。
+3. 初始化：`a = b = 0x9E3779B9`，`c = 0`。
+4. 每 12 字节读入 3 个 little-endian `uint`，执行 lookup2 的 `Mix` 步骤。
+5. 不足 12 字节的尾部按 lookup2 的 switch fall-through 规则累加，长度计入 `c`。
+6. 再次 `Mix` 后返回 `c`（32 位有符号整数）。
+
+> 全部运算为模 2^32 运算，代码中使用 `unchecked` 与 `uint` 明确表达。
+
+## 参考测试向量
+
+| 输入 | StringHash |
+| :--- | ---: |
+| `""` | -1119235827 |
+| `cx` | 22180875 |
+| `helloworld` | 1839003400 |
+| `verylongteststring1234567890` | 1092661835 |
+| `debug` | -1510899478 |
+| `ac3w2w7` | 836025351 |
+| `aa` | -244676034 |
+| `a/b` | -2092314359 |
+| `中文` | 493334633 |
+| `😀` | 392665818 |
+| `straße` | 146677860 |
+
+- `StringHash("a/b") == StringHash("a\b")`
+- `StringHash("CX") == StringHash("cx")`
+
+## 项目结构
+
+```text
+War3StringHash/
+├─ War3StringHash.cs          # 哈希核心实现
+├─ Program.cs                 # 命令行入口
+├─ StringHash.csproj          # SDK-style 项目文件
+├─ StringHash.sln
+├─ Properties/
+│  └─ AssemblyInfo.cs
+├─ .editorconfig
+├─ .gitignore
+└─ .github/workflows/ci.yml   # CI：仅构建
+```
+
+## 备注
+
+- 当前对输入使用 `ToUpperInvariant()` 做 Unicode 大写处理；经典 SStrHash2 参考实现只对 ASCII `a-z` 转大写。如需逐字节复刻旧版行为，可改为仅 ASCII 大写。
+- `bin/`、`obj/` 为构建输出，已由 `.gitignore` 忽略。
+
+## 参考链接
+
+- [jassdoc · StringHash](http://lep.nrw/jassbot/doc/StringHash)
+- [JStringHash · 测试向量](https://github.com/zach-cloud/JStringHash/blob/master/src/test/resources/stringHash/StringHash.feature)
+- [Bob Jenkins · Hash Functions](http://burtleburtle.net/bob/hash/doobs.html)
